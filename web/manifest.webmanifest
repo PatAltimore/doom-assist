@@ -1,0 +1,13 @@
+{
+  "name": "DOOM — Assist Mode",
+  "short_name": "DOOM",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "background_color": "#1a1512",
+  "theme_color": "#1a1512",
+  "icons": [
+    { "src": "icons/apple-touch-icon.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

@@ -45,6 +45,9 @@ jobs:
           mkdir -p dist
           cp engine/index.html engine/index.js engine/index.wasm engine/index.data dist/
           cp staticwebapp.config.json dist/
+          cp web/manifest.webmanifest dist/
+          mkdir -p dist/icons
+          cp web/icons/*.png dist/icons/
 
       - name: Deploy to Azure Static Web Apps
         id: deploy

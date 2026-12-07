@@ -1,7 +1,8 @@
 {
   "mimeTypes": {
     ".wasm": "application/wasm",
-    ".data": "application/octet-stream"
+    ".data": "application/octet-stream",
+    ".webmanifest": "application/manifest+json"
   },
   "globalHeaders": {
     "Cache-Control": "no-cache, must-revalidate"
