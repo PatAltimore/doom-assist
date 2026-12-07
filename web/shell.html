@@ -71,6 +71,10 @@
        into the engine's actual render resolution -- it only stretches the
        fixed-size canvas to fit the wrapper via width/height:100% below. */
     .canvas-wrap {
+      /* Never let the .game-area flex column shrink it: on a short
+         landscape screen that squashed it below the height JS set,
+         breaking its 16:10 shape. */
+      flex: none;
       position: relative;
       border: 3px solid var(--bevel-light);
       border-right-color: var(--bevel-dark);
@@ -419,6 +423,74 @@
        #tc-play-group/#tc-menu-group did nothing without this override,
        and both touch control sets rendered on top of each other at once. */
     #tc-play-group[hidden], #tc-menu-group[hidden] { display: none; }
+    /* Controller mode: a physical gamepad is connected (set/cleared by
+       setGamepadMode in <script>), so the on-screen sticks/buttons and
+       the keyboard legend are both dead weight -- hide the whole strip,
+       plus the title, and give that height to the playfield instead.
+       In landscape the canvas takes the full screen height with no
+       padding or bevel (sizeCanvasWrap sizes it), and the assist panel
+       stops being a side column and becomes an overlay that slides in
+       from the right: X on the pad toggles it (.assist-open), the pin
+       button keeps it up (.assist-pinned), and its opacity comes from
+       the slider in its header (--assist-opacity) so the playfield shows
+       through. 100dvh rather than 100vh: on iOS Safari 100vh is taller
+       than what's actually visible while the browser's toolbars are
+       showing. */
+    body.gamepad-mode .game-controls,
+    body.gamepad-mode .game-area h1 { display: none; }
+    body.gamepad-mode #status:empty { display: none; }
+    body.gamepad-mode .game-area { justify-content: center; }
+    .assist-overlay-bar { display: none; }
+    @media not ((orientation: portrait) and (max-width: 768px)) {
+      body.gamepad-mode { height: 100dvh; }
+      body.gamepad-mode .game-area { padding: 0; background: #000; }
+      body.gamepad-mode .canvas-wrap { border: 0; }
+      body.gamepad-mode .assist-panel {
+        position: fixed;
+        top: 0;
+        right: 0;
+        width: min(340px, 45vw);
+        height: 100dvh;
+        z-index: 50;
+        opacity: var(--assist-opacity, 0.85);
+        transform: translateX(100%);
+        visibility: hidden;
+        transition: transform 0.18s ease-out, visibility 0s linear 0.18s;
+      }
+      body.gamepad-mode.assist-open .assist-panel,
+      body.gamepad-mode.assist-pinned .assist-panel {
+        transform: none;
+        visibility: visible;
+        transition: transform 0.18s ease-out;
+      }
+      body.gamepad-mode .assist-overlay-bar {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin: -6px 0 10px;
+        font-size: 14px;
+        color: var(--text-dim);
+      }
+    }
+    .assist-overlay-bar label { display: flex; align-items: center; gap: 6px; flex: 1; }
+    .assist-overlay-bar input[type=range] { flex: 1; min-width: 0; accent-color: var(--red-bright); }
+    .assist-pin {
+      flex: none;
+      width: 32px;
+      height: 32px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--stone-dark);
+      border: 1px solid var(--bevel-light);
+      border-radius: 4px;
+      color: var(--text-dim);
+      cursor: pointer;
+      padding: 0;
+    }
+    .assist-pin svg { width: 18px; height: 18px; transform: rotate(45deg); transition: transform 0.15s; }
+    .assist-pin[aria-pressed="true"] { background: var(--red); color: var(--white); border-color: var(--red-bright); }
+    .assist-pin[aria-pressed="true"] svg { transform: none; }
     /* Stylized to read as physical hardware -- radial-gradient shading for
        a molded-plastic look, an offset solid shadow ("0 Npx 0 <color>")
        for a raised 3D button that visibly depresses on :active. */
@@ -1048,6 +1120,14 @@
     </div>
 
     <div class="assist-panel">
+      <!-- Controller-mode overlay controls (only shown while the panel is
+           an overlay -- see body.gamepad-mode in <style>). -->
+      <div class="assist-overlay-bar">
+        <button type="button" class="assist-pin" id="assist-pin" aria-pressed="false" title="Pin the panel open (X on the controller shows/hides it)">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16 3l5 5-2 1-3 3 .5 4.5L15 18l-4-4-5 5-1-1 5-5-4-4 1.5-1.5L12 8l3-3z"/></svg>
+        </button>
+        <label>Opacity <input type="range" id="assist-opacity" min="30" max="100" step="5" value="85" aria-label="Assist panel opacity"></label>
+      </div>
       <div class="assist-tabs" role="tablist">
         <button id="tab-map" class="assist-tab" type="button" role="tab" aria-selected="false" aria-controls="map-view">Map</button>
         <button id="tab-cheats" class="assist-tab" type="button" role="tab" aria-selected="false" aria-controls="cheats-view">Cheats</button>
@@ -1143,6 +1223,18 @@
       var wrap = document.getElementById("canvas-wrap");
       var gameArea = document.querySelector(".game-area");
       var isPortraitMobile = window.matchMedia("(orientation: portrait) and (max-width: 768px)").matches;
+      if (document.body.classList.contains("gamepad-mode") && !isPortraitMobile) {
+        // Controller mode, landscape: nothing above or below the canvas
+        // and no padding or bevel around it (see body.gamepad-mode in
+        // <style>), and the assist panel is an overlay rather than a
+        // column, so the canvas gets the whole screen.
+        var gpH = window.innerHeight - document.getElementById("status").offsetHeight;
+        var gpW = gpH * GAME_RATIO;
+        if (gpW > window.innerWidth) { gpW = window.innerWidth; gpH = gpW / GAME_RATIO; }
+        wrap.style.width = Math.floor(gpW) + "px";
+        wrap.style.height = Math.floor(gpH) + "px";
+        return;
+      }
       var availW = gameArea.clientWidth - 16;
       var availH;
       if (isPortraitMobile) {
@@ -2163,6 +2255,10 @@
     var gpButtonState = {}; // button index -> was it down last frame?
     var GP_DEADZONE = 0.15; // stick drift well inside this on most pads at rest
 
+    // ?debug=1 shows a live readout of what the pad reports (gpDebugUpdate
+    // below) -- how a new controller's real button/axis order gets found.
+    var GP_DEBUG = /[?&]debug=1(&|$)/.test(window.location.search);
+
     // This controller's real layout, confirmed via the debug readout
     // below and read directly off it by the person testing: RT=7, RB=5,
     // Menu=9, D-pad up/down/left/right=12/13/14/15 -- the W3C "standard"
@@ -2179,7 +2275,7 @@
     // "hold to fire/use" buttons and "tap to confirm/back" ones correctly
     // with no separate cases -- a quick tap produces a quick keydown+
     // keyup, a held button stays down, exactly like a real keyboard key.
-    var GP_KEY_BUTTONS = {
+    var GP_STANDARD_KEY_BUTTONS = {
       0: "Space",       // A -- Use, same real key the touch Use button uses
       3: "Tab",         // Y -- toggle the automap ("map view"), matching real
                         // console Doom's own control scheme
@@ -2200,8 +2296,9 @@
     // own comment above) -- same direct C export used there, called once
     // per press rather than through dispatchKey. Right bumper only, per
     // the real console Doom control scheme this mapping is modeled on --
-    // X and B are deliberately left doing nothing.
-    var GP_WEAPON_BUTTONS = [5]; // RB
+    // B is deliberately left doing nothing, and X shows/hides the assist
+    // panel in controller mode (see GP_ASSIST_BUTTON below).
+    var GP_STANDARD_WEAPON_BUTTONS = [5]; // RB
 
     // Inverted once up front: key name -> every button index that maps to
     // it. pollGamepad tracks down/up state per *key*, not per button, so
@@ -2212,10 +2309,31 @@
     // a real dropped-fire bug the last time two buttons shared "Control"
     // on a different controller, so it stays rather than reverting to
     // simpler per-button tracking.
-    var GP_KEY_TO_BUTTONS = {};
-    for (var gpIdx in GP_KEY_BUTTONS) {
-      var gpKeyName = GP_KEY_BUTTONS[gpIdx];
-      (GP_KEY_TO_BUTTONS[gpKeyName] = GP_KEY_TO_BUTTONS[gpKeyName] || []).push(gpIdx);
+    function gpBuildLayout(name, keyButtons, weaponButtons, fireButtons, rightXAxis) {
+      var keyToButtons = {};
+      for (var idx in keyButtons) {
+        var kn = keyButtons[idx];
+        (keyToButtons[kn] = keyToButtons[kn] || []).push(+idx);
+      }
+      return { name: name, keyToButtons: keyToButtons, weaponButtons: weaponButtons,
+               fireButtons: fireButtons, rightXAxis: rightXAxis };
+    }
+    var GP_STANDARD_LAYOUT = gpBuildLayout("standard", GP_STANDARD_KEY_BUTTONS,
+      GP_STANDARD_WEAPON_BUTTONS, [7], null);
+
+    // Per-controller layout overrides, matched against Gamepad.id, for a
+    // pad that doesn't report the standard button order. Add an entry
+    // once the debug overlay (?debug=1) shows what it really reports, e.g.:
+    //   { match: /nano/i, layout: gpBuildLayout("nano", {...key map...}, [..weapon..], [..fire..], 3) }
+    // rightXAxis (or null to use the default heuristics) names the axis
+    // index of the right stick's X.
+    var GP_PROFILES = [];
+
+    function gpLayoutFor(pad) {
+      for (var i = 0; i < GP_PROFILES.length; i++) {
+        if (GP_PROFILES[i].match.test(pad.id)) return GP_PROFILES[i].layout;
+      }
+      return GP_STANDARD_LAYOUT;
     }
     var gpKeyState = {}; // key name -> was the aggregate (any mapped button) down last frame?
     var gpBackEscapeDown = false; // true only while View/Back's own Escape keydown (below) is outstanding and owes a matching keyup
@@ -2257,14 +2375,17 @@
     // axes 0/1 and right-stick X is axis 2 (XInput order) or 3 (DirectInput
     // order, where axis 2 is a combined trigger axis); triggers may be
     // axes, not buttons. Standard pads never take these paths.
-    function gpRightX(pad) {
+    function gpRightX(pad, layout) {
+      if (layout.rightXAxis !== null) return pad.axes[layout.rightXAxis] || 0;
       if (pad.mapping === "standard") return pad.axes[2] || 0;
       if (pad.axes.length >= 6) return pad.axes[3] || 0;
       return pad.axes[2] || 0;
     }
-    function gpFireDown(pad) {
-      if (gpDown(pad, 7)) return true;
-      if (pad.mapping !== "standard") {
+    function gpFireDown(pad, layout) {
+      for (var i = 0; i < layout.fireButtons.length; i++) {
+        if (gpDown(pad, layout.fireButtons[i])) return true;
+      }
+      if (layout === GP_STANDARD_LAYOUT && pad.mapping !== "standard") {
         // Triggers reported as axes rest at -1 and travel to +1.
         if (pad.axes.length >= 6 && (pad.axes[5] || 0) > 0.3) return true;
       }
@@ -2275,12 +2396,171 @@
     // rather than re-sending identical values every frame.
     var gpSent = { mx: null, my: null, tx: null };
 
+    var gpEvents = 0; // gamepadconnected events seen, shown in the debug overlay
+
+    // Debug-only rolling log of what the pad actually reports changing --
+    // press each physical control in turn and read off which button/axis
+    // index it lands on. This is how a new controller's layout gets
+    // identified (compare against the standard layout above).
+    var gpLog = [], gpPrevBtn = {}, gpPrevAxis = {};
+    function gpLogChanges(pad) {
+      var t = (performance.now() / 1000).toFixed(1);
+      for (var b = 0; b < pad.buttons.length; b++) {
+        var d = gpDown(pad, b);
+        if (d !== !!gpPrevBtn[b]) {
+          gpPrevBtn[b] = d;
+          gpLog.push(t + "s btn " + b + (d ? " DOWN" : " up") + " v=" + pad.buttons[b].value.toFixed(2));
+        }
+      }
+      for (var a = 0; a < pad.axes.length; a++) {
+        // Quantize to 0.5 steps so a sweeping stick logs a few lines, not hundreds.
+        var q = Math.round(pad.axes[a] * 2) / 2;
+        if (gpPrevAxis[a] === undefined) gpPrevAxis[a] = q;
+        if (q !== gpPrevAxis[a]) {
+          gpPrevAxis[a] = q;
+          gpLog.push(t + "s axis " + a + " -> " + pad.axes[a].toFixed(2));
+        }
+      }
+      if (gpLog.length > 40) gpLog.splice(0, gpLog.length - 40);
+    }
+
+    function gpDebugUpdate(pad, pads) {
+      if (!GP_DEBUG) return;
+      var lines = ["GAMEPAD API: " + (navigator.getGamepads ? "yes" : "NO") +
+        "  slots=" + (pads ? pads.length : 0) +
+        "  connected=" + (pads ? Array.prototype.filter.call(pads, Boolean).length : 0) +
+        "  events=" + gpEvents +
+        "  focus=" + document.hasFocus()];
+      if (pad) {
+        gpLogChanges(pad);
+        lines.push("PAD " + pad.index + " mapping=" + (pad.mapping || "(none)") + " id=" + pad.id,
+          "layout=" + gpLayoutFor(pad).name + " nAxes=" + pad.axes.length + " nBtns=" + pad.buttons.length,
+          "axes: " + Array.prototype.map.call(pad.axes, function (a) { return a.toFixed(2); }).join(" "),
+          "btns: " + Array.prototype.map.call(pad.buttons, function (b, i) { return b.pressed || b.value > 0.5 ? i : ""; }).join(" ").replace(/\s+/g, " "),
+          "changes:", gpLog.join("\n") || "(press controls on the pad)");
+      } else {
+        lines.push("no pad reported -- click the page, then press a button on the controller");
+      }
+      var el = document.getElementById("gp-debug");
+      if (!el) {
+        el = document.createElement("pre");
+        el.id = "gp-debug";
+        el.style.cssText = "position:fixed;left:4px;bottom:4px;z-index:9999;margin:0;padding:4px 6px;background:rgba(0,0,0,.75);color:#0f0;font:11px monospace;max-width:90vw;max-height:50vh;overflow:auto;white-space:pre-wrap;cursor:pointer";
+        // Tap/click copies the current text, so a phone tester can paste
+        // the readout back without retyping it.
+        el.addEventListener("click", function () {
+          var text = el.textContent;
+          function fallbackCopy() {
+            var ta = document.createElement("textarea");
+            ta.value = text;
+            ta.style.position = "fixed";
+            ta.style.opacity = "0";
+            document.body.appendChild(ta);
+            ta.select();
+            var ok = false;
+            try { ok = document.execCommand("copy"); } catch (err) { ok = false; }
+            document.body.removeChild(ta);
+            toast(ok ? "Copied" : "Copy failed");
+          }
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(function () { toast("Copied"); }, fallbackCopy);
+          } else {
+            fallbackCopy();
+          }
+        });
+        document.body.appendChild(el);
+      }
+      el.textContent = lines.join("\n");
+    }
+
+    // Controller mode (see body.gamepad-mode in <style>): on while any
+    // pad is reported, off again once none is, so unplugging the
+    // controller brings the touch controls straight back. Driven from the
+    // poll below rather than gamepadconnected/disconnected for the same
+    // reason the poll itself starts unconditionally (see its comment):
+    // the browser may only start reporting an already-paired pad after
+    // its first button press, and that's when this should kick in.
+    var gamepadMode = false;
+    function setGamepadMode(on) {
+      if (on === gamepadMode) return;
+      gamepadMode = on;
+      document.body.classList.toggle("gamepad-mode", on);
+      if (!on) setAssistOpen(false);
+      sizeCanvasWrap();
+    }
+
+    // ---- Controller-mode assist overlay ----
+    // In controller mode (landscape) the assist panel is an overlay over
+    // the playfield rather than a column beside it (see body.gamepad-mode
+    // in <style>). X -- otherwise unbound; Y is already the automap --
+    // shows/hides it. Unpinned, it also hides itself as soon as the
+    // player gets back to playing (stick, fire, use), so a quick glance
+    // at a hint doesn't need a second press to dismiss. Pinned, it stays
+    // up (X still hides it, and unpins it) -- that plus the opacity
+    // slider is how the map can stay on screen while playing. Pin and
+    // opacity are remembered per-browser, like the control-mode switch.
+    var GP_ASSIST_BUTTON = 2; // X
+    var ASSIST_PIN_KEY = "doom-assist-panel-pinned";
+    var ASSIST_OPACITY_KEY = "doom-assist-panel-opacity";
+    var assistOpen = false, assistOpenedAt = 0, assistPinned = false;
+    var assistPinBtn = document.getElementById("assist-pin");
+    var assistOpacityInput = document.getElementById("assist-opacity");
+
+    function setAssistOpen(on) {
+      assistOpen = on;
+      assistOpenedAt = performance.now();
+      document.body.classList.toggle("assist-open", on);
+    }
+    function setAssistPinned(on) {
+      assistPinned = on;
+      document.body.classList.toggle("assist-pinned", on);
+      assistPinBtn.setAttribute("aria-pressed", on ? "true" : "false");
+      assistPinBtn.title = on ? "Unpin the panel (it will hide when you start playing)"
+                              : "Pin the panel open (X on the controller shows/hides it)";
+      try { window.localStorage.setItem(ASSIST_PIN_KEY, on ? "1" : "0"); } catch (e) { /* best-effort only */ }
+    }
+    function setAssistOpacity(pct) {
+      document.documentElement.style.setProperty("--assist-opacity", pct / 100);
+      assistOpacityInput.value = pct;
+      try { window.localStorage.setItem(ASSIST_OPACITY_KEY, String(pct)); } catch (e) { /* best-effort only */ }
+    }
+    (function restoreAssistOverlayPrefs() {
+      var pinned = null, opacity = null;
+      try {
+        pinned = window.localStorage.getItem(ASSIST_PIN_KEY);
+        opacity = window.localStorage.getItem(ASSIST_OPACITY_KEY);
+      } catch (e) { /* storage unavailable -- use the defaults */ }
+      setAssistPinned(pinned === "1");
+      var pct = parseInt(opacity, 10);
+      setAssistOpacity(pct >= 30 && pct <= 100 ? pct : 85);
+    })();
+    assistPinBtn.addEventListener("click", function () {
+      // Unpinning leaves it open; it then auto-hides on the next move.
+      setAssistPinned(!assistPinned);
+      setAssistOpen(true);
+    });
+    assistOpacityInput.addEventListener("input", function () {
+      setAssistOpacity(parseInt(assistOpacityInput.value, 10));
+    });
+
+    function gpAssistToggle() {
+      if (assistOpen || assistPinned) {
+        setAssistPinned(false);
+        setAssistOpen(false);
+      } else {
+        setAssistOpen(true);
+      }
+    }
+
     function pollGamepad() {
       requestAnimationFrame(pollGamepad);
       var pads;
       try { pads = navigator.getGamepads ? navigator.getGamepads() : []; } catch (e) { return; }
       var pad = pickControlPad(pads);
+      setGamepadMode(!!pad && pad.connected !== false);
+      gpDebugUpdate(pad, pads);
       if (!pad || pad.connected === false) return;
+      var layout = gpLayoutFor(pad);
 
       // Left stick: move + strafe, right stick: turn -- identical meaning
       // to the touch sticks feeding these same two exports (see the two
@@ -2288,7 +2568,7 @@
       // -1..1 with "up" as negative Y, the same sign convention
       // assist_apply_touch_controls (assist.c) expects from the touch
       // stick's screen-space dy, so no inversion is needed here.
-      var lx = pad.axes[0] || 0, ly = pad.axes[1] || 0, rx = gpRightX(pad);
+      var lx = pad.axes[0] || 0, ly = pad.axes[1] || 0, rx = gpRightX(pad, layout);
       if (Math.abs(lx) < GP_DEADZONE) lx = 0;
       if (Math.abs(ly) < GP_DEADZONE) ly = 0;
       if (Math.abs(rx) < GP_DEADZONE) rx = 0;
@@ -2305,13 +2585,13 @@
         }
       }
 
-      for (var keyName in GP_KEY_TO_BUTTONS) {
-        var btnIdxs = GP_KEY_TO_BUTTONS[keyName];
+      for (var keyName in layout.keyToButtons) {
+        var btnIdxs = layout.keyToButtons[keyName];
         var down = false;
         for (var bi = 0; bi < btnIdxs.length; bi++) {
           if (gpDown(pad, btnIdxs[bi])) { down = true; break; }
         }
-        if (keyName === "Control" && !down) down = gpFireDown(pad);
+        if (keyName === "Control" && !down) down = gpFireDown(pad, layout);
         if (down === !!gpKeyState[keyName]) continue; // no change since last frame
         gpKeyState[keyName] = down;
         var k = KEYS[keyName];
@@ -2319,8 +2599,8 @@
         dispatchKey(down ? "keydown" : "keyup", k[0], k[1], k[2]);
       }
 
-      for (var wi = 0; wi < GP_WEAPON_BUTTONS.length; wi++) {
-        var wIdx = GP_WEAPON_BUTTONS[wi];
+      for (var wi = 0; wi < layout.weaponButtons.length; wi++) {
+        var wIdx = layout.weaponButtons[wi];
         var weaponDown = gpDown(pad, wIdx);
         if (weaponDown && !gpButtonState[wIdx]) {
           if (typeof Module !== "undefined" && Module.ccall) {
@@ -2365,6 +2645,18 @@
         gpBackEscapeDown = false;
       }
       gpButtonState[8] = backDown;
+
+      var assistDown = gpDown(pad, GP_ASSIST_BUTTON);
+      if (assistDown && !gpButtonState[GP_ASSIST_BUTTON]) gpAssistToggle();
+      gpButtonState[GP_ASSIST_BUTTON] = assistDown;
+
+      // Unpinned overlay auto-hides once the player is playing again. The
+      // short grace period keeps a stick that's still deflected at the
+      // moment X is pressed from closing it straight back up.
+      if (assistOpen && !assistPinned && performance.now() - assistOpenedAt > 400 &&
+          (mx || my || tx || gpKeyState.Space || gpKeyState.Control)) {
+        setAssistOpen(false);
+      }
     }
 
     // Start the poll loop unconditionally at load, rather than waiting
@@ -2381,6 +2673,7 @@
     pollGamepad();
 
     window.addEventListener("gamepadconnected", function (e) {
+      gpEvents++;
       toast("Controller connected" + (e.gamepad.mapping === "standard" ? "" : " (non-standard layout)") + ": " + e.gamepad.id);
     });
     window.addEventListener("gamepaddisconnected", function (e) {
@@ -2422,6 +2715,9 @@
         progressElement.hidden = true;
       }
       statusElement.innerHTML = text;
+      // Controller mode hides the status line once it's empty (see
+      // body.gamepad-mode in <style>), freeing that height for the canvas.
+      if (!text && gamepadMode) sizeCanvasWrap();
     };
 
     var Module = {
