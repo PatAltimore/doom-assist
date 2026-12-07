@@ -2291,7 +2291,9 @@
     // with no separate cases -- a quick tap produces a quick keydown+
     // keyup, a held button stays down, exactly like a real keyboard key.
     var GP_STANDARD_KEY_BUTTONS = {
-      0: "Space",       // A -- Use, same real key the touch Use button uses
+      0: "Space",       // A -- Use, same real key the touch Use button uses;
+                        // sends Enter instead while a menu is open (see
+                        // gpMenuIsOpen below)
       3: "Tab",         // Y -- toggle the automap ("map view"), matching real
                         // console Doom's own control scheme
       7: "Control",     // Right trigger (RT) -- Fire
@@ -2352,6 +2354,18 @@
     }
     var gpKeyState = {}; // key name -> was the aggregate (any mapped button) down last frame?
     var gpBackEscapeDown = false; // true only while View/Back's own Escape keydown (below) is outstanding and owes a matching keyup
+    var gpKeySent = {}; // mapped key name -> the key its keydown actually sent, so the keyup matches it
+
+    // DOOM's menus select with Enter (key_menu_forward, m_controls.c) and
+    // ignore Space, so A -- Use in gameplay -- would do nothing on New
+    // Game, the skill pick, and so on. While a menu is open A sends Enter
+    // instead, matching how console Doom confirms with A. Checked only on
+    // the frame A goes down, not every frame.
+    function gpMenuIsOpen() {
+      if (typeof Module === "undefined" || !Module.ccall) return false;
+      try { return Module.ccall("assist_get_menuactive", "number", [], []) === 1; }
+      catch (e) { return false; }
+    }
 
     // Picks which connected pad actually drives the game this frame:
     // whichever slot currently has a deflected axis or a held button,
@@ -2609,7 +2623,8 @@
         if (keyName === "Control" && !down) down = gpFireDown(pad, layout);
         if (down === !!gpKeyState[keyName]) continue; // no change since last frame
         gpKeyState[keyName] = down;
-        var k = KEYS[keyName];
+        if (down) gpKeySent[keyName] = keyName === "Space" && gpMenuIsOpen() ? "Enter" : keyName;
+        var k = KEYS[gpKeySent[keyName] || keyName];
         document.getElementById("canvas").focus();
         dispatchKey(down ? "keydown" : "keyup", k[0], k[1], k[2]);
       }
@@ -2695,6 +2710,7 @@
       toast("Controller disconnected");
       gpButtonState = {};
       gpKeyState = {};
+      gpKeySent = {};
       gpSent = { mx: 0, my: 0, tx: 0 };
       if (typeof Module !== "undefined" && Module.ccall) {
         try { Module.ccall("assist_set_move", null, ["number", "number"], [0, 0]); } catch (err) {}
