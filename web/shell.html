@@ -785,6 +785,8 @@
       border-color: var(--bevel-dark) var(--red-bright) var(--red-bright) var(--bevel-dark);
     }
     button.assist-btn:disabled { opacity: 0.5; cursor: default; }
+    /* The Map tab's in-game mark toggles: green-edged while on. */
+    #map-view .assist-btn[aria-pressed="true"] { border-color: #3ae85c; box-shadow: inset 0 0 0 1px #3ae85c; }
     select.assist-select {
       background: var(--stone-dark);
       color: var(--text);
@@ -812,6 +814,7 @@
       cursor: pointer;
     }
     .map-wrap {
+      position: relative;
       background: #000;
       border: 2px solid;
       border-color: var(--bevel-dark) var(--bevel-light) var(--bevel-light) var(--bevel-dark);
@@ -823,6 +826,20 @@
       width: 100%;
       height: auto;
       aspect-ratio: 1 / 1;
+    }
+    /* "You are here" sits in an SVG laid over the map canvas rather than
+       being painted into it, so it can pulse smoothly while the map
+       itself is only redrawn every 1.5s. */
+    #map-you { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+    #map-you[hidden] { display: none; }
+    #map-you polygon { fill: #fff; stroke: #000; stroke-width: 1.5; }
+    #map-you circle { fill: none; stroke: #fff; stroke-width: 2; animation: map-you-ring 1.4s ease-out infinite; }
+    #map-you .map-you-arrow { animation: map-you-pulse 1.4s ease-in-out infinite; }
+    @keyframes map-you-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.3); } }
+    @keyframes map-you-ring { from { transform: scale(0.4); opacity: 0.9; } to { transform: scale(1.8); opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) {
+      #map-you circle { animation: none; }
+      #map-you .map-you-arrow { animation: none; }
     }
     .map-legend {
       display: grid;
@@ -1150,8 +1167,21 @@
       </div>
 
       <div id="map-view" class="assist-tabpanel" role="tabpanel" aria-labelledby="tab-map" hidden>
+        <div class="cheat-row-compact">
+          <button class="assist-btn" id="mark-footprints" type="button" aria-pressed="false" title="Show a trail on the floor where you've walked on this level.">Footprints: Off</button>
+          <button class="assist-btn" id="mark-doors" type="button" aria-pressed="false" title="Outline doors that have never opened in gold.">Door Marks: Off</button>
+        </div>
+        <div class="cheat-row-compact">
+          <button class="assist-btn" id="mark-secrets" type="button" aria-pressed="false" title="Green: a hidden wall, press Use on it. Blue: a switch, wall or floor line elsewhere that opens a secret.">Secret Marks: Off</button>
+        </div>
         <div class="map-wrap">
           <canvas id="map-canvas" width="320" height="320"></canvas>
+          <svg id="map-you" viewBox="0 0 320 320" aria-hidden="true" hidden>
+            <g id="map-you-pos">
+              <circle r="14"/>
+              <g class="map-you-arrow"><polygon id="map-you-shape" points="13,0 -7,-10 -7,10"/></g>
+            </g>
+          </svg>
         </div>
         <div class="map-legend">
           <div class="map-legend-item"><span class="map-legend-swatch map-legend-you"></span>You</div>
@@ -1170,7 +1200,7 @@
           <div class="map-legend-item"><span class="map-legend-swatch" style="background:#3ae8e8; border-radius:0; clip-path: polygon(50% 0%, 0% 100%, 100% 100%);"></span>Switch</div>
           <div class="map-legend-item"><span class="map-legend-swatch" style="background:#e8963a; border-radius:0; clip-path: polygon(50% 0%, 0% 100%, 100% 100%);"></span>Secret trigger</div>
         </div>
-        <p class="ack-note">Walls only appear once you've actually seen them (DOOM's own automap fog-of-war, <code>ML_MAPPED</code>) -- secrets, keys, doors, teleporters, and the exit are always marked, even in unexplored territory. A door's square matches the color of the key that opens it. A green diamond is a <em>secret</em> exit, not the normal one -- E1M3 has both, a long way apart. E1M8 is the one map with no exit marker at all: it has no exit switch, and ends when you kill both Barons. An orange triangle is what opens a secret that has no visible switch at all -- sometimes it's a plain wall you have to press Use against, sometimes it's a trip line somewhere else on the map entirely; walking near or interacting with that exact spot is what does it.</p>
+        <p class="ack-note">Walls only appear once you've actually seen them (DOOM's own automap fog-of-war, <code>ML_MAPPED</code>) -- secrets, keys, doors, teleporters, and the exit are always marked, even in unexplored territory. A door's square matches the color of the key that opens it. A green diamond is a <em>secret</em> exit, not the normal one -- E1M3 has both, a long way apart. E1M8 is the one map with no exit marker at all: it has no exit switch, and ends when you kill both Barons. An orange triangle is what opens a secret that has no visible switch at all -- sometimes it's a plain wall you have to press Use against, sometimes it's a trip line somewhere else on the map entirely; walking near or interacting with that exact spot is what does it. A secret and its triangles share a number. With Secret Marks on, the game view outlines a hidden wall you open with Use in green, and a switch or wall that opens a secret from elsewhere in blue; where walking across a line does it, that line is drawn on the floor in blue. A few triggers are worked out from the level's layout, so treat them as the likely route.</p>
       </div>
 
       <div id="cheats-view" class="assist-tabpanel" role="tabpanel" aria-labelledby="tab-cheats" hidden>
@@ -1627,6 +1657,40 @@
     }
     setInterval(pollProgressStats, 2000);
 
+    // ---- Map tab: in-game "where have I been" marks (assist_marks.c) ----
+    // Not cheats: plain on/off settings, remembered per browser.
+    function initMarkToggle(id, label, engineFn, storageKey) {
+      var btn = document.getElementById(id);
+      var on = false, pending = null;
+      try { on = window.localStorage.getItem(storageKey) === "1"; } catch (e) { /* use the default */ }
+      function show() {
+        btn.textContent = label + ": " + (on ? "On" : "Off");
+        btn.setAttribute("aria-pressed", on ? "true" : "false");
+      }
+      // The engine may still be loading (restored setting, or an early
+      // click), so retry until the call reports that it landed.
+      function send() {
+        clearTimeout(pending);
+        var ok = 0;
+        try { ok = Module.ccall(engineFn, "number", ["number"], [on ? 1 : 0]); }
+        catch (e) { /* engine not ready yet */ }
+        if (ok !== 1) pending = setTimeout(send, 500);
+      }
+      btn.addEventListener("click", function () {
+        on = !on;
+        try { window.localStorage.setItem(storageKey, on ? "1" : "0"); } catch (e) { /* best-effort only */ }
+        show();
+        send();
+        btn.blur(); // so Space keeps meaning "use", not "press this again"
+      });
+      show();
+      // After this script has finished: Module is declared further down.
+      if (on) pending = setTimeout(send, 500);
+    }
+    initMarkToggle("mark-footprints", "Footprints", "assist_set_footprints", "doomAssistFootprints");
+    initMarkToggle("mark-doors", "Door Marks", "assist_set_doormarks", "doomAssistDoorMarks");
+    initMarkToggle("mark-secrets", "Secret Marks", "assist_set_secretmarks", "doomAssistSecretMarks");
+
     // ---- Fog-of-war map ----
     // Draws DOOM's own wall/line data (see assist_get_map_lines's comment
     // in assist.c for why this is a wireframe of real lines rather than a
@@ -1725,7 +1789,10 @@
         var poiPtr = Module.ccall("assist_get_poi_data", "number", [], []);
         var poiData = Module.HEAP32.subarray(poiPtr / 4, poiPtr / 4 + poiCount * 3);
         for (var j = 0; j < poiCount; j++) {
-          var poiType = poiData[j * 3 + 2];
+          // Low byte: what it is. Above it: which secret it belongs to
+          // (secrets and their triggers only), so the two can be paired.
+          var poiType = poiData[j * 3 + 2] & 255;
+          var poiSecret = poiData[j * 3 + 2] >> 8;
           var pp = toCanvas(poiData[j * 3 + 0], poiData[j * 3 + 1]);
           mapCtx.fillStyle = MAP_POI_COLORS[poiType] || "#ffffff";
           // Doors (7/8/9, assist.c) are squares -- same color as the key
@@ -1761,25 +1828,26 @@
             mapCtx.arc(pp[0], pp[1], 5, 0, Math.PI * 2);
             mapCtx.fill();
           }
+          if (poiSecret) {
+            mapCtx.font = "14px VT323, monospace";
+            mapCtx.lineWidth = 3;
+            mapCtx.strokeStyle = "#000";
+            mapCtx.strokeText(poiSecret, pp[0] + 6, pp[1] - 2);
+            mapCtx.fillStyle = "#fff";
+            mapCtx.fillText(poiSecret, pp[0] + 6, pp[1] - 2);
+            mapCtx.lineWidth = 1;
+          }
         }
 
         var px = Module.ccall("assist_get_player_x", "number", [], []);
         var py = Module.ccall("assist_get_player_y", "number", [], []);
         var pangle = Module.ccall("assist_get_player_angle", "number", [], []);
         var pc = toCanvas(px, py);
-        var rad = (pangle * Math.PI) / 180;
-        var dx = Math.cos(rad), dy = -Math.sin(rad); // negated: canvas Y is flipped vs. map Y, see toCanvas
-        var perpX = -dy, perpY = dx; // perpendicular, for the arrow's back corners
-        var len = 10, wid = 7;
-        var tipX = pc[0] + dx * len * 0.7, tipY = pc[1] + dy * len * 0.7;
-        var backX = pc[0] - dx * len * 0.3, backY = pc[1] - dy * len * 0.3;
-        mapCtx.fillStyle = "#ffffff";
-        mapCtx.beginPath();
-        mapCtx.moveTo(tipX, tipY);
-        mapCtx.lineTo(backX + perpX * wid * 0.5, backY + perpY * wid * 0.5);
-        mapCtx.lineTo(backX - perpX * wid * 0.5, backY - perpY * wid * 0.5);
-        mapCtx.closePath();
-        mapCtx.fill();
+        // SVG has no .hidden property, so go through the attribute.
+        document.getElementById("map-you").removeAttribute("hidden");
+        document.getElementById("map-you-pos").setAttribute("transform", "translate(" + pc[0] + " " + pc[1] + ")");
+        // Engine angles run counterclockwise, SVG rotation clockwise.
+        document.getElementById("map-you-shape").setAttribute("transform", "rotate(" + -pangle + ")");
       } catch (e) { /* engine not ready yet -- try again next tick */ }
     }
     // Matches this project's other map-ish polls (pollCurrentLevel above)

@@ -31,6 +31,7 @@
 
 #include "r_local.h"
 #include "r_sky.h"
+#include "assist_marks.h" // --- doom-assist patch ---
 
 
 
@@ -168,6 +169,7 @@ R_MapPlane
 
     // high or low detail
     spanfunc ();	
+    assist_marks_span(y, x1, x2, ds_xfrac, ds_yfrac, ds_xstep, ds_ystep); // --- doom-assist patch ---
 }
 
 

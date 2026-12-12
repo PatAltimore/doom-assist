@@ -22,6 +22,7 @@
 #include "p_local.h"
 
 #include "doomstat.h"
+#include "assist_marks.h" // --- doom-assist patch ---
 
 
 int	leveltime;
@@ -148,4 +149,6 @@ void P_Ticker (void)
 
     // for par times
     leveltime++;	
+
+    assist_marks_tick(); // --- doom-assist patch ---
 }

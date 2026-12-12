@@ -33,6 +33,7 @@
 #include "p_mobj.h"      // mobj_t, mobjinfo_t
 #include "p_local.h"     // thinkercap, P_MobjThinker -- for walking live things (keys)
 #include "m_misc.h"      // M_StringCopy -- assist_net_status
+#include "assist_marks.h"  // which lines open which secret
 
 // -----------------------------------------------------------------------
 // Level / progress readers
@@ -436,7 +437,7 @@ EMSCRIPTEN_KEEPALIVE int *assist_get_map_bounds(void)
 #define ASSIST_POI_EXIT_SECRET 11
 #define ASSIST_POI_SECRET_TRIGGER 12
 
-#define ASSIST_MAXPOI 64
+#define ASSIST_MAXPOI 256
 static int assist_poi_buf[ASSIST_MAXPOI * 3]; // per POI: x, y, type
 static int assist_poi_count;
 
@@ -482,50 +483,6 @@ static int assist_line_has_switch(line_t *ld)
     return 0;
 }
 
-// Not every secret opens via a line you'd ever recognize as a switch.
-// E1M3 (found through real play -- a player couldn't tell how to reach
-// several secrets that were plainly visible but walled off) has both:
-// a plain STONE-textured wall right on the secret's own boundary that
-// just needs Use pressed against it (line special 62/63, dispatched by
-// P_UseSpecialLine in p_switch.c -- that function fires on ANY special
-// number when the player presses Use, whether or not a switch texture
-// is present; P_ChangeSwitchTexture only *updates* one if there already
-// is one, it doesn't require one first), and a walk-over trigger placed
-// somewhere else on the map entirely, textured like an ordinary wall
-// (special 2/10/88/90 etc., dispatched by P_CrossSpecialLine in
-// p_spec.c -- no switch involved by definition, it fires just by
-// crossing the line). assist_line_has_switch above can never catch
-// either kind, since both are deliberately texture-invisible by design
-// -- that's the classic "find the secret" trick, and it's also
-// precisely what leaves a player with no way to know how.
-//
-// So this checks the *sector*, not the texture: does this line either
-// directly border a sector that's still secret (sector->special == 9,
-// same "not yet entered" check assist_scan_pois uses for the secret
-// dot itself), or share that sector's tag from somewhere else on the
-// map? Either one means triggering this exact line is how that secret
-// opens, whether or not it looks like anything special. Once the
-// secret's actually found, sector->special resets to 0 (same mechanism
-// the secret dot itself relies on), so this stops matching and the
-// marker disappears right along with it -- no separate bookkeeping.
-static int assist_line_opens_secret(line_t *ld)
-{
-    int i, s;
-    for (s = 0; s < 2; s++)
-    {
-        int sidenum = ld->sidenum[s];
-        if (sidenum < 0 || sidenum >= numsides)
-            continue;
-        if (sides[sidenum].sector->special == 9)
-            return 1;
-    }
-    if (ld->tag != 0)
-        for (i = 0; i < numsectors; i++)
-            if (sectors[i].special == 9 && sectors[i].tag == ld->tag)
-                return 1;
-    return 0;
-}
-
 static void assist_poi_add(int x, int y, int type)
 {
     if (assist_poi_count >= ASSIST_MAXPOI)
@@ -560,7 +517,7 @@ static void assist_scan_pois(void)
         if (sectors[i].special == 9) // secret, not yet entered
             assist_poi_add(sectors[i].soundorg.x >> FRACBITS,
                             sectors[i].soundorg.y >> FRACBITS,
-                            ASSIST_POI_SECRET);
+                            ASSIST_POI_SECRET | assist_secret_of_sector(i) << 8);
 
     for (th = thinkercap.next; th != &thinkercap; th = th->next)
     {
@@ -599,7 +556,7 @@ static void assist_scan_pois(void)
             type = ASSIST_POI_DOOR_RED;
         else if (special == 27 || special == 34 || special == 136 || special == 137)
             type = ASSIST_POI_DOOR_YELLOW;
-        else if (special != 0 && assist_line_opens_secret(&lines[i]))
+        else if (assist_secret_of_line(i))
             // Checked before the generic switch fallback below: this is
             // strictly more useful information when it applies ("this
             // exact line opens that secret" beats "this is *a* switch"),
@@ -608,7 +565,7 @@ static void assist_scan_pois(void)
             // so without this check they'd fall through to no marker at
             // all. See assist_line_opens_secret's own comment for why
             // that's a real, not hypothetical, category of secret here.
-            type = ASSIST_POI_SECRET_TRIGGER;
+            type = ASSIST_POI_SECRET_TRIGGER | assist_secret_of_line(i) << 8;
         else if (special != 0 && assist_line_has_switch(&lines[i]))
             // Fallback, not a first check: a switch-textured line with one
             // of the specific specials above (e.g. a keycard-locked door

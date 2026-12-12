@@ -39,6 +39,7 @@
 #include "s_sound.h"
 
 #include "doomstat.h"
+#include "assist_marks.h" // --- doom-assist patch ---
 
 
 void	P_SpawnMapThing (mapthing_t*	mthing);
@@ -837,6 +838,8 @@ P_SetupLevel
 
     //printf ("free memory: 0x%x\n", Z_FreeMemory());
 
+
+    assist_marks_level_loaded(); // --- doom-assist patch ---
 }
 
 

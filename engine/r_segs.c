@@ -31,6 +31,7 @@
 
 #include "r_local.h"
 #include "r_sky.h"
+#include "assist_marks.h" // --- doom-assist patch ---
 
 
 // OPTIMIZE: closed two sided lines as single sided
@@ -206,6 +207,8 @@ void R_RenderSegLoop (void)
     fixed_t		texturecolumn;
     int			top;
     int			bottom;
+    int			assist_u, assist_mid_top, assist_mid_bottom; // --- doom-assist patch ---
+    int			assist_high, assist_low;
 
     for ( ; rw_x < rw_stopx ; rw_x++)
     {
@@ -273,6 +276,21 @@ void R_RenderSegLoop (void)
             texturecolumn = 0;
         }
 	
+	// --- doom-assist patch ---
+	// Each tier's true edges and distance along the line, for the outlines
+	// assist_marks.c draws over the wall just drawn.
+	{
+	    int assist_top = (topfrac+HEIGHTUNIT-1)>>HEIGHTBITS;
+	    int assist_bottom = bottomfrac>>HEIGHTBITS;
+	    assist_u = segtextured
+		? texturecolumn - (sidedef->textureoffset>>FRACBITS) : 0;
+	    assist_mid_top = assist_top;
+	    assist_mid_bottom = assist_bottom;
+	    assist_high = pixhigh>>HEIGHTBITS;
+	    assist_low = (pixlow+HEIGHTUNIT-1)>>HEIGHTBITS;
+	}
+	// --- end doom-assist patch ---
+
 	// draw the wall tiers
 	if (midtexture)
 	{
@@ -282,6 +300,9 @@ void R_RenderSegLoop (void)
 	    dc_texturemid = rw_midtexturemid;
 	    dc_source = R_GetColumn(midtexture,texturecolumn);
 	    colfunc ();
+	    if (segtextured) // --- doom-assist patch ---
+		assist_marks_column(linedef, backsector, ASSIST_TIER_MID, rw_x,
+		    assist_mid_top, assist_mid_bottom, yl, yh, assist_u, rw_scale);
 	    ceilingclip[rw_x] = viewheight;
 	    floorclip[rw_x] = -1;
 	}
@@ -304,6 +325,8 @@ void R_RenderSegLoop (void)
 		    dc_texturemid = rw_toptexturemid;
 		    dc_source = R_GetColumn(toptexture,texturecolumn);
 		    colfunc ();
+		    assist_marks_column(linedef, backsector, ASSIST_TIER_TOP, rw_x, // --- doom-assist patch ---
+			assist_mid_top, assist_high, yl, mid, assist_u, rw_scale);
 		    ceilingclip[rw_x] = mid;
 		}
 		else
@@ -334,6 +357,8 @@ void R_RenderSegLoop (void)
 		    dc_source = R_GetColumn(bottomtexture,
 					    texturecolumn);
 		    colfunc ();
+		    assist_marks_column(linedef, backsector, ASSIST_TIER_BOTTOM, rw_x, // --- doom-assist patch ---
+			assist_low, assist_mid_bottom, mid, yh, assist_u, rw_scale);
 		    floorclip[rw_x] = mid;
 		}
 		else

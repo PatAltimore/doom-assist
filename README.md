@@ -1,6 +1,6 @@
 # doom-assist
 
-A browser-playable build of the original 1993 *DOOM* (shareware episode, "Knee-Deep in the Dead"), with an "assist mode" sidebar (real cheat codes, the game's own automap, per-map hints) that links out to [Code Museum](https://pataltimore.github.io/code-museum/#/doom)'s annotated source pages for the underlying code.
+A browser-playable build of the original 1993 *DOOM* (shareware episode, "Knee-Deep in the Dead"), with an "assist mode" sidebar (real cheat codes, the game's own automap, in-game footprints, unopened-door and secret marks, per-map hints) that links out to [Code Museum](https://pataltimore.github.io/code-museum/#/doom)'s annotated source pages for the underlying code.
 
 Play the game at [https://black-bush-058f51c1e.7.azurestaticapps.net/](https://black-bush-058f51c1e.7.azurestaticapps.net/).
 
@@ -8,6 +8,7 @@ Play the game at [https://black-bush-058f51c1e.7.azurestaticapps.net/](https://b
 
 - `engine/` — [ozkl/doomgeneric](https://github.com/ozkl/doomgeneric) (a portability fork of id Software's [linuxdoom-1.10](https://github.com/id-Software/DOOM/tree/master/linuxdoom-1.10) source that isolates platform-specific video/sound/input behind a handful of functions and already ships a working Emscripten target), vendored directly rather than as a git submodule -- it needs two small local patches (below), which a plain submodule pin can't carry across a fresh clone.
 - `engine/assist.c` — the assist-mode C exports (level/kill/secret readers, autosave, the twin-stick touch controls) that `web/shell.html` calls into. Two small patches on top of doomgeneric itself: one line in `g_game.c` to add the touch sticks' strafe/forward/turn straight into the same locals keyboard and mouse input already feed, and one line in `doomgeneric_emscripten.c` to point saved games at the browser's persistent storage. Both are marked `--- doom-assist patch ---` inline.
+- `engine/assist_marks.c` — the footprint, door and secret overlays drawn into the 3D view, and the per-level search for which lines open which secret. Hooked into `r_segs.c`, `r_plane.c`, `p_tick.c` and `p_setup.c` (marked `--- doom-assist patch ---`).
 - `web/icons/`, `web/manifest.webmanifest` — home-screen and tab icons (regenerate with `python web/icons/make-icons.py`, needs Pillow) and the manifest that opens the site full-screen from the iPhone home screen.
 - `web/shell.html` — the custom Emscripten shell: the assist-mode UI (cheats, automap toggle, hints, recent actions) wrapped around the game canvas.
 - `data/shareware/DOOM1.WAD` — the original 1995 shareware episode data (v1.9, `sha1:5b2e249b9c5133ec987b3ea77596381dc0d6bc1d`). id Software has permitted free redistribution of this file since the game shipped as shareware; the full registered game's data is not included (and isn't bundled/downloadable from here).
