@@ -2,7 +2,8 @@
 // assist_marks.c -- doom-assist's "where have I been / what's hidden here"
 // overlays, drawn into the 3D view:
 //
-//   - Footprints: a trail stamped on the floor as the player walks.
+//   - Footprints: a trail stamped on the floor as the player walks. Each
+//     print disappears PRINT_LIFETIME seconds after it was last stepped on.
 //   - Door marks: a gold outline around every door that has never opened.
 //   - Secret marks: a green outline on a hidden wall you open by using it,
 //     a blue outline on a switch or wall elsewhere that opens a secret,
@@ -42,8 +43,7 @@ extern int detailshift; // r_main.c
 #define STRIDE          48      // map units between prints
 #define FOOT_OFFSET     11      // map units left/right of center
 
-#define FLOOR_PRINT     1       // floor bitmap bits
-#define FLOOR_TRIP      2
+#define PRINT_LIFETIME  60      // seconds of game time a print stays
 
 #define MARK_HIDDEN     1       // line_kind: use this wall to open it
 #define MARK_TRIGGER    2       // line_kind: opens a secret from elsewhere
@@ -53,7 +53,9 @@ extern int detailshift; // r_main.c
 
 static int show_footprints, show_doormarks, show_secretmarks;
 
-static byte *floor_bits;        // floor_w * floor_h texels
+// Both floor_w * floor_h texels.
+static unsigned short *print_time;  // when a print covered it (now_stamp), or 0
+static byte *trip_bits;             // 1 where a walk-over trigger line runs
 static int floor_w, floor_h;
 static byte *door_closed;       // per sector: a door that has never opened
 static byte *line_secret;       // per line: secret number it opens, or 0
@@ -250,7 +252,8 @@ void assist_marks_level_loaded(void)
     byte *pal;
     byte direct[MAXSECRETS];
 
-    free(floor_bits);
+    free(print_time);
+    free(trip_bits);
     free(door_closed);
     free(line_secret);
     free(line_kind);
@@ -258,7 +261,8 @@ void assist_marks_level_loaded(void)
 
     floor_w = bmapwidth * MAPBLOCKUNITS / PRINT_UNITS;
     floor_h = bmapheight * MAPBLOCKUNITS / PRINT_UNITS;
-    floor_bits = calloc(floor_w, floor_h);
+    print_time = calloc(floor_w * floor_h, sizeof(*print_time));
+    trip_bits = calloc(floor_w, floor_h);
     door_closed = calloc(numsectors, 1);
     line_secret = calloc(numlines, 1);
     line_kind = calloc(numlines, 1);
@@ -320,18 +324,29 @@ int assist_secret_of_sector(int sector)
     return 0;
 }
 
-static void set_floor(double x, double y, int bit)
+// The floor texel under a map position, or -1 off the map.
+static int floor_index(double x, double y)
 {
     int tx = (int) (x - (bmaporgx >> FRACBITS)) / PRINT_UNITS;
     int ty = (int) (y - (bmaporgy >> FRACBITS)) / PRINT_UNITS;
-    if (tx >= 0 && ty >= 0 && tx < floor_w && ty < floor_h)
-        floor_bits[ty * floor_w + tx] |= bit;
+    if (tx < 0 || ty < 0 || tx >= floor_w || ty >= floor_h)
+        return -1;
+    return ty * floor_w + tx;
+}
+
+// Seconds of level time, starting at 1 so that 0 can mean "no print".
+// leveltime stands still while the game is paused or in a menu, so prints
+// don't age then.
+static int now_stamp(void)
+{
+    return leveltime / TICRATE + 1;
 }
 
 // One boot print: a sole and a smaller heel, pointing along (dx, dy).
 static void stamp_print(double cx, double cy, double dx, double dy)
 {
     double rx, ry;
+    int i, now = now_stamp();
     for (ry = -16; ry <= 16; ry += 1)
     {
         for (rx = -16; rx <= 16; rx += 1)
@@ -340,8 +355,9 @@ static void stamp_print(double cx, double cy, double dx, double dy)
             double across = ry * dx - rx * dy;
             double sa = (along - 3) / 8, sw = across / 5.5;
             double ha = (along + 9) / 4, hw = across / 4.5;
-            if (sa * sa + sw * sw <= 1 || ha * ha + hw * hw <= 1)
-                set_floor(cx + rx, cy + ry, FLOOR_PRINT);
+            if ((sa * sa + sw * sw <= 1 || ha * ha + hw * hw <= 1)
+                && (i = floor_index(cx + rx, cy + ry)) >= 0)
+                print_time[i] = now;
         }
     }
 }
@@ -349,10 +365,9 @@ static void stamp_print(double cx, double cy, double dx, double dy)
 // Redraws every still-useful walk-over trigger on the floor.
 static void stamp_trip_lines(void)
 {
-    int i, n = floor_w * floor_h;
+    int i, f;
 
-    for (i = 0; i < n; i++)
-        floor_bits[i] &= ~FLOOR_TRIP;
+    memset(trip_bits, 0, floor_w * floor_h);
 
     for (i = 0; i < num_marked_lines; i++)
     {
@@ -367,7 +382,9 @@ static void stamp_trip_lines(void)
         dy = (double) (ld->dy >> FRACBITS) / line_len[i];
         for (t = 0; t <= line_len[i]; t += 1)
             for (w = -4; w <= 4; w += 1)
-                set_floor(x + dx * t - dy * w, y + dy * t + dx * w, FLOOR_TRIP);
+                if ((f = floor_index(x + dx * t - dy * w,
+                                     y + dy * t + dx * w)) >= 0)
+                    trip_bits[f] = 1;
     }
 }
 
@@ -377,7 +394,7 @@ void assist_marks_tick(void)
     int i, left = 0;
     double x, y, dx, dy, dist;
 
-    if (!floor_bits)
+    if (!print_time)
         return;
 
     for (i = 0; i < num_marked_sectors; i++)
@@ -475,24 +492,24 @@ void assist_marks_span(int y, int x1, int x2,
                        fixed_t xfrac, fixed_t yfrac,
                        fixed_t xstep, fixed_t ystep)
 {
-    int x, mask = 0;
+    int x, now = now_stamp();
 
-    if (show_footprints)
-        mask |= FLOOR_PRINT;
-    if (show_secretmarks)
-        mask |= FLOOR_TRIP;
-    if (!mask || !floor_bits || y <= viewheight / 2)    // ceilings
+    if (!(show_footprints || show_secretmarks) || !print_time
+        || y <= viewheight / 2)     // ceilings
         return;
 
     for (x = x1; x <= x2; x++, xfrac += xstep, yfrac += ystep)
     {
         int tx = ((xfrac - bmaporgx) >> FRACBITS) / PRINT_UNITS;
         int ty = ((-yfrac - bmaporgy) >> FRACBITS) / PRINT_UNITS;
-        int bits;
+        int i;
         if (tx < 0 || ty < 0 || tx >= floor_w || ty >= floor_h)
             continue;
-        bits = floor_bits[ty * floor_w + tx] & mask;
-        if (bits)
-            put_pixel(x, y, bits & FLOOR_TRIP ? color_trigger : color_print);
+        i = ty * floor_w + tx;
+        if (show_secretmarks && trip_bits[i])
+            put_pixel(x, y, color_trigger);
+        else if (show_footprints && print_time[i]
+                 && now - print_time[i] < PRINT_LIFETIME)
+            put_pixel(x, y, color_print);
     }
 }
